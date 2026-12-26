@@ -1,10 +1,11 @@
-import type { PaseoApi } from "@getpaseo/client";
+import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import { randomUUID, createHash } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 import { setTimeout as delay } from "node:timers/promises";
 import { stripVTControlCharacters } from "node:util";
 import { destination, item, type Destination } from "../shared/sync";
 
+type PaseoApi = PluginHandlerContext["paseo"];
 type Hosts = Pick<PaseoApi["hosts"], "list" | "client">;
 export function directory(hosts: Hosts) {
   return bounded(hosts.list());

@@ -1,3 +1,4 @@
+import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { service, inventory } from "./server/service";
@@ -428,4 +429,16 @@ test("source disabled during target refresh prevents terminal dispatch", async (
   assert.ok(result.error);
   assert.equal(reads, 3);
   assert.ok(!events.includes(x.source));
+});
+
+test("deployed sources use the host SDK instead of the standalone client", () => {
+  const files = ["index.client.tsx", "index.server.ts"];
+  for (const dir of ["client", "server", "shared"]) {
+    for (const file of readdirSync(dir, { recursive: true, encoding: "utf8" })) {
+      if (/\.tsx?$/.test(file)) files.push(`${dir}/${file}`);
+    }
+  }
+  for (const file of files) {
+    assert.doesNotMatch(readFileSync(file, "utf8"), /@getpaseo\/client\b/, file);
+  }
 });
