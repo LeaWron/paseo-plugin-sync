@@ -1,0 +1,50 @@
+node_modules/
+
+# Local plugin exports and distribution archives
+*[Pp]lugin*[Ss]ync*.json
+*[Pp]lugins*.json
+*.local.json
+exports/
+.paseo/
+*.[zZ][iI][pP]
+*.tgz
+!paseo-plugin.json
+
+# Environment and credentials
+.env
+.env.*
+!.env.example
+.npmrc
+credentials*.json
+secrets/
+secrets*.json
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa
+id_ed25519
+
+# Build, cache and test output
+dist/
+build/
+.cache/
+.npm/
+*.tsbuildinfo
+*.log
+coverage/
+.nyc_output/
+test-results/
+playwright-report/
+.vitest/
+tmp/
+
+# Editors and OS metadata
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+desktop.ini

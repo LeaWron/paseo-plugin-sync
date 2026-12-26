@@ -1,0 +1,6 @@
+{
+  "id": "paseo-plugin-sync",
+  "name": "Paseo Plugin Sync",
+  "description": "通过 Connected Hosts 向 Windows 补齐官方市场插件，支持本机 JSON 导入。",
+  "requirements": { "paseo": ">=0.22.4" }
+}
