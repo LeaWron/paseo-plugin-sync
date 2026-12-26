@@ -1,16 +1,27 @@
-import { useRpc, type PluginScreenProps } from "@getpaseo/plugin/client";
+import { messages } from "./messages";
+import { rpcKeys } from "./resources";
+import {
+  useTranslation,
+  useRpc,
+  type PluginScreenProps,
+} from "@getpaseo/plugin/client";
 import { useState } from "react";
 import { View, ScrollView, Pressable, Text, TextInput } from "react-native";
 import { sync, type Result } from "../shared/sync";
 export function SyncScreen({ theme, layout }: PluginScreenProps) {
+  const { t } = useTranslation(messages);
+  function display(value: string) {
+    const key = rpcKeys.get(value);
+    return key ? t(key) : value;
+  }
   const c = theme.colors,
     call = useRpc(sync);
   const [text, edit] = useState(""),
-    [data, set] = useState<Result>({ target: "待读取" }),
+    [data, set] = useState<Result>({ target: "" }),
     [selected, select] = useState<string[]>([]),
     [confirm, ask] = useState(false),
-    [busy, wait] = useState(""),
-    [log, report] = useState<string[]>([]);
+    [busy, wait] = useState<"" | "loading" | "connecting" | { id: string }>(""),
+    [log, report] = useState<{ id: string; status: string }[]>([]);
   const [remote, mode] = useState(true),
     [hosts, setHosts] = useState<Result["choices"]>(),
     [spaces, setSpaces] = useState<Result["choices"]>(),
@@ -18,7 +29,7 @@ export function SyncScreen({ theme, layout }: PluginScreenProps) {
     [workspaceId, space] = useState("");
   const destination = remote ? { serverId, workspaceId } : undefined;
   function reset() {
-    set({ target: "待读取" });
+    set({ target: "" });
     change([]);
     report([]);
   }
@@ -28,7 +39,7 @@ export function SyncScreen({ theme, layout }: PluginScreenProps) {
     space("");
     setSpaces(undefined);
     if (!id) setHosts(undefined);
-    wait("正在读取连接…");
+    wait("connecting");
     try {
       const r = await call(
         id ? { op: "spaces", serverId: id } : { op: "hosts" },
@@ -59,7 +70,7 @@ export function SyncScreen({ theme, layout }: PluginScreenProps) {
         onPress={fn}
         style={{
           paddingHorizontal: 15,
-          paddingVertical: 10,
+          paddingVertical: 8,
           borderRadius: 9,
           opacity: busy ? 0.55 : 1,
           backgroundColor: primary ? c.accent : c.surface1,
@@ -82,10 +93,10 @@ export function SyncScreen({ theme, layout }: PluginScreenProps) {
   }
   async function run(op: "export" | "preview" | "install", retry?: string) {
     if (busy) return;
-    wait("正在读取…");
+    wait("loading");
     ask(false);
     report([]);
-    const messages: string[] = [];
+    const messages: typeof log = [];
     try {
       if (!remote && op === "preview" && text.length > 250000) {
         set({ target: data.target, error: "清单超过 250000 字符" });
@@ -93,7 +104,7 @@ export function SyncScreen({ theme, layout }: PluginScreenProps) {
       }
       if (op === "install" && confirm && data.token) {
         for (const id of selected) {
-          wait("正在补齐并验证 · " + id);
+          wait({ id });
           try {
             const r = await call({
               op: "install",
@@ -102,13 +113,13 @@ export function SyncScreen({ theme, layout }: PluginScreenProps) {
               token: data.token,
               confirm: true,
             });
-            messages.push(id + " · " + (r.error ?? "已验证运行"));
+            messages.push({ id, status: r.error ?? "已验证运行" });
             if (r.error) {
               report([...messages]);
               break;
             }
           } catch {
-            messages.push(id + " · 请求中断，请刷新核实");
+            messages.push({ id, status: "请求中断，请刷新核实" });
             report([...messages]);
             set({ target: data.target });
             change([]);
@@ -141,21 +152,25 @@ export function SyncScreen({ theme, layout }: PluginScreenProps) {
       wait("");
     }
   }
+  const target =
+    data.target === "未知" ? t("unknown") : data.target || t("pending");
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: c.surface0 }}
       contentContainerStyle={{
-        padding: layout.compact ? 16 : 30,
-        gap: 16,
+        padding: layout.compact ? 14 : 20,
+        gap: 10,
         maxWidth: 900,
         width: "100%",
         alignSelf: "center",
       }}
     >
-      <Text style={{ ...ink, fontSize: 26, fontWeight: "700" }}>插件同步</Text>
+      <Text style={{ ...ink, fontSize: 26, fontWeight: "700" }}>
+        {t("title")}
+      </Text>
       <View style={line}>
         {button(
-          "远程补齐",
+          t("remote"),
           () => {
             reset();
             mode(true);
@@ -163,7 +178,7 @@ export function SyncScreen({ theme, layout }: PluginScreenProps) {
           remote,
         )}
         {button(
-          "本机 JSON",
+          t("local"),
           () => {
             reset();
             mode(false);
@@ -174,12 +189,10 @@ export function SyncScreen({ theme, layout }: PluginScreenProps) {
       {remote ? (
         <>
           <Text selectable style={ink}>
-            从当前管理端读取已启用插件。请选择在线 Windows
-            主机和已有工作区。扫描和安装会在目标临时打开 PowerShell
-            终端，可能留下终端记录。断线或超时后安装仍可能完成，请先重新扫描。
+            {t("remoteHelp")}
           </Text>
-          {button("刷新在线主机", () => discover())}
-          {hosts?.length === 0 && <Text style={ink}>没有在线目标</Text>}
+          {button(t("refresh"), () => discover())}
+          {hosts?.length === 0 && <Text style={ink}>{t("empty")}</Text>}
           {hosts?.map((h) => (
             <View key={h.key}>
               {button(
@@ -190,9 +203,7 @@ export function SyncScreen({ theme, layout }: PluginScreenProps) {
             </View>
           ))}
           {spaces && (
-            <Text style={ink}>
-              {spaces.length ? "选择目标工作区" : "没有可用工作区"}
-            </Text>
+            <Text style={ink}>{spaces.length ? t("choose") : t("none")}</Text>
           )}
           {spaces?.map((w) => (
             <View key={w.key}>
@@ -206,29 +217,28 @@ export function SyncScreen({ theme, layout }: PluginScreenProps) {
               )}
             </View>
           ))}
-          {!!workspaceId &&
-            button("扫描两端并预览差异", () => run("preview"), true)}
+          {!!workspaceId && button(t("scan"), () => run("preview"), true)}
           <Text selectable style={ink}>
-            {data.target}
+            {target}
           </Text>
         </>
       ) : (
         <>
           <Text selectable style={ink}>
-            来源　粘贴的清单　 →　 目标　{data.target}
+            {data.rows && !confirm ? t("localTarget") : `${t("target")} ${target}`}
           </Text>
-          <Text style={{ ...ink, opacity: 0.75 }}>
-            在源设备导出并全选复制，在目标设备粘贴后预览。导出会替换下方内容。仅识别
-            plugins.paseo.sh，版本仅供参考。
-          </Text>
+          {!data.rows && (
+            <Text style={{ ...ink, opacity: 0.75 }}>{t("help")}</Text>
+          )}
           <TextInput
-            accessibilityLabel="插件清单"
+            placeholderTextColor={c.foreground}
+            accessibilityLabel={t("list")}
             multiline
             editable={!busy}
             autoCapitalize="none"
             autoCorrect={false}
             selectTextOnFocus={!!data.text}
-            placeholder="粘贴 JSON 清单…"
+            placeholder={t("paste")}
             value={text}
             onChangeText={(v) => {
               edit(v);
@@ -238,7 +248,7 @@ export function SyncScreen({ theme, layout }: PluginScreenProps) {
             }}
             style={{
               ...ink,
-              height: 165,
+              height: data.rows ? 48 : 112,
               textAlignVertical: "top",
               backgroundColor: c.surface1,
               padding: 14,
@@ -247,50 +257,70 @@ export function SyncScreen({ theme, layout }: PluginScreenProps) {
             }}
           />
           <View style={line}>
-            {button("导出本机清单", () => run("export"))}
+            {button(t("exportList"), () => run("export"))}
             {!!text &&
               button(
-                data.rows ? "刷新差异" : "预览差异",
+                data.rows ? t("again") : t("compare"),
                 () => run("preview"),
                 true,
               )}
           </View>
         </>
       )}
-      {!!busy && <Text style={ink}>{busy}</Text>}
-      {[...log, ...(data.error ? [data.error] : [])].map((m) => (
-        <Text selectable key={m} style={ink}>
-          {m}
+      {!!busy && (
+        <Text style={ink}>
+          {typeof busy === "string"
+            ? t(busy)
+            : t("installing") + " · " + busy.id}
+        </Text>
+      )}
+      {log.map(({ id, status }) => (
+        <Text selectable key={id} style={ink}>
+          {id} · {display(status)}
         </Text>
       ))}
+      {!!data.error && (
+        <Text selectable style={ink}>
+          {display(data.error)}
+        </Text>
+      )}
       {data.rows && (
         <>
           <Text style={{ ...ink, fontSize: 17, fontWeight: "600" }}>
-            共 {rows.length} 项　缺失 {missing.length}　跳过{" "}
-            {rows.length - missing.length}
+            {t("summary", {
+              total: rows.length,
+              missing: missing.length,
+              skipped: rows.length - missing.length,
+            })}
           </Text>
           {!!missing.length && (
             <View style={line}>
-              {button("全选缺失", () => change(missing))}
-              {button("清空选择", () => change([]))}
+              {button(t("all"), () => change(missing))}
+              {button(t("clear"), () => change([]))}
               {!!selected.length &&
                 !confirm &&
-                button("仅补缺 · " + selected.length, () => ask(true), true)}
+                button(
+                  t("review") + " · " + selected.length,
+                  () => ask(true),
+                  true,
+                )}
             </View>
           )}
           {confirm && (
             <>
               <Text selectable style={ink}>
-                {data.target}
-                　将信任并运行以下市场插件的最新代码，具有目标主机访问权限。请核对发布者。
+                {target}
+                {"\n"}
+                {t("warning")}
                 {rows
                   .filter((x) => selected.includes(x.id))
                   .map((x) => x.source)
-                  .join("、")}
+                  .map((source) => "\n• " + source)
+                  .join("")}
               </Text>
               <View style={line}>
-                {button("取消", () => ask(false))}
-                {button("确认安装", () => run("install"), true)}
+                {button(t("cancel"), () => ask(false))}
+                {button(t("install"), () => run("install"), true)}
               </View>
             </>
           )}
@@ -299,7 +329,7 @@ export function SyncScreen({ theme, layout }: PluginScreenProps) {
               key={x.id}
               style={{
                 ...line,
-                paddingVertical: 12,
+                paddingVertical: 8,
                 borderTopWidth: 1,
                 borderColor: c.surface1,
               }}
@@ -315,7 +345,7 @@ export function SyncScreen({ theme, layout }: PluginScreenProps) {
               {x.reason === "缺失" ? (
                 <>
                   {button(
-                    selected.includes(x.id) ? "✓ 已选" : "□ 缺失",
+                    selected.includes(x.id) ? t("selected") : t("missing"),
                     () =>
                       change(
                         selected.includes(x.id)
@@ -324,11 +354,11 @@ export function SyncScreen({ theme, layout }: PluginScreenProps) {
                       ),
                     selected.includes(x.id),
                   )}
-                  {log.some((m) => m.startsWith(x.id + " ·")) &&
-                    button("重试预览", () => run("preview", x.id))}
+                  {log.some((m) => m.id === x.id) &&
+                    button(t("retry"), () => run("preview", x.id))}
                 </>
               ) : (
-                <Text style={ink}>{x.reason}</Text>
+                <Text style={ink}>{display(x.reason)}</Text>
               )}
             </View>
           ))}

@@ -434,11 +434,72 @@ test("source disabled during target refresh prevents terminal dispatch", async (
 test("deployed sources use the host SDK instead of the standalone client", () => {
   const files = ["index.client.tsx", "index.server.ts"];
   for (const dir of ["client", "server", "shared"]) {
-    for (const file of readdirSync(dir, { recursive: true, encoding: "utf8" })) {
+    for (const file of readdirSync(dir, {
+      recursive: true,
+      encoding: "utf8",
+    })) {
       if (/\.tsx?$/.test(file)) files.push(`${dir}/${file}`);
     }
   }
   for (const file of files) {
-    assert.doesNotMatch(readFileSync(file, "utf8"), /@getpaseo\/client\b/, file);
+    assert.doesNotMatch(
+      readFileSync(file, "utf8"),
+      /@getpaseo\/client\b/,
+      file,
+    );
+  }
+});
+
+// Test the pinned SDK runtime directly without loading React Native in Node.
+import {
+  defineTranslations,
+  PluginTranslationRuntime,
+} from "./node_modules/@getpaseo/plugin/dist/client/translations.js";
+import { en, zhCN, rpcKeys } from "./client/resources";
+test("live labels, fallback and comparison counts", () => {
+  const messages = defineTranslations({ resources: { en, "zh-CN": zhCN } });
+  let locale = "en";
+  let notify = () => {};
+  const runtime = new PluginTranslationRuntime({
+    getLocale: () => locale,
+    subscribe(fn) {
+      notify = fn;
+      return () => {};
+    },
+  });
+  const title = messages.message("title");
+  let label = runtime.resolve(title);
+  runtime.subscribe(() => {
+    label = runtime.resolve(title);
+  });
+  assert.equal(label, "Plugin Sync");
+  locale = "zh-CN";
+  notify();
+  assert.equal(label, "插件同步");
+  assert.equal(
+    runtime.t(messages, "summary", { total: 3, missing: 1, skipped: 2 }),
+    "共 3 项 · 缺失 1 · 跳过 2",
+  );
+  locale = "fr";
+  notify();
+  assert.equal(label, "Plugin Sync");
+  assert.equal(runtime.t(messages, "retry"), "Retry preview");
+  runtime.dispose();
+});
+test("all RPC statuses and errors have English and Chinese text", () => {
+  assert.deepEqual(Object.keys(en), Object.keys(zhCN));
+  for (const file of [
+    "server/service.ts",
+    "index.server.ts",
+    "client/sync.tsx",
+  ]) {
+    for (const [, value] of readFileSync(file, "utf8").matchAll(
+      /"([^"\n]*[一-龥][^"\n]*)"/g,
+    )) {
+      const key = rpcKeys.get(value);
+      assert.ok(key, value);
+      assert.ok(zhCN[key]);
+      assert.doesNotMatch(en[key], /[一-龥]/);
+    }
   }
 });

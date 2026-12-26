@@ -2,12 +2,16 @@
 
 One-way, missing-only sync for official Paseo marketplace plugins (`plugins.paseo.sh`) via Connected Hosts (Mac → Windows) or offline JSON manifests.
 
+The interface follows your Paseo display language automatically, with English (`en`) and Simplified Chinese (`zh-CN`) translations built in.
+
+![Paseo Plugin Sync English preview](docs/plugin-sync-en.png)
+
 ## Quick start
 
 1. In Paseo, open **Settings → Plugins** and enable **Enable plugins**.
 2. Set **Plugin source** to `git:LeaWron/paseo-plugin-sync` and click **Install plugin**. No development dependencies are required.
-3. Open **插件同步** from the sidebar header (`RefreshCw` icon).
-4. Choose **远程补齐** (select an online Windows host and an existing workspace, then scan and confirm) or **本机 JSON** (export on the source device, paste on the target device, preview, and confirm).
+3. Open **Plugin Sync** (**插件同步** in Chinese) from the sidebar header (`RefreshCw` icon).
+4. Choose **Remote sync** (**远程补齐**) to select an online Windows host and an existing workspace, then click **Scan and compare** (**扫描两端并预览差异**), or choose **Local JSON** (**本机 JSON**) to export on the source device, paste on the target device, click **Compare** (**预览差异**), and confirm with **Review missing → Confirm installation** (**仅补缺 → 确认安装**).
 
 ---
 
@@ -17,6 +21,8 @@ One-way, missing-only sync for official Paseo marketplace plugins (`plugins.pase
 
 - **远程补齐**：从当前管理端（如 Mac 本机）读取已启用且正在运行的官方插件，通过 Connected Hosts 选择在线 Windows 主机和已有工作区，扫描两端并预览差异，确认后补齐缺失项。
 - **本机 JSON**：在源设备导出 `format: 1` JSON 清单，复制到目标设备粘贴并预览差异，确认后补齐缺失项。
+
+插件界面会自动跟随 Paseo 显示语言，内置英文（`en`）与简体中文（`zh-CN`）。
 
 本插件没有后台自动同步，也不会修改、升级、降级或卸载目标主机上已有的插件，不锁定版本号，不同步插件配置或本地数据。
 
@@ -40,23 +46,23 @@ One-way, missing-only sync for official Paseo marketplace plugins (`plugins.pase
 
 ## 使用说明
 
-在侧栏顶部点击 **插件同步** 图标打开界面，按需切换模式：
+在侧栏顶部点击 **插件同步**（英文界面为 **Plugin Sync**）图标打开界面，按需切换模式：
 
 ### 1. 远程补齐（Mac → 已连接 Windows 主机）
 
-1. 点击 **刷新在线主机**，选择在线的 Windows 目标主机。
+1. 点击 **刷新在线主机**（**Refresh hosts**），选择在线的 Windows 目标主机。
 2. 选择该主机上的一个已有工作区。
-3. 点击 **扫描两端并预览差异**。
-4. 勾选需要补齐的缺失项（或点击 **全选缺失**），点击 **仅补缺**。
-5. 核对来源发布者后点击 **确认安装**。插件会逐项安装并在目标端重新校验是否已加载运行。
+3. 点击 **扫描两端并预览差异**（**Scan and compare**）。
+4. 勾选需要补齐的缺失项（或点击 **全选缺失** / **Select all missing**），点击 **仅补缺**（**Review missing**）。
+5. 核对来源发布者后点击 **确认安装**（**Confirm installation**）。插件会逐项安装并在目标端重新校验是否已加载运行。
 
 > **终端与超时提示**：扫描和安装会在所选工作区临时打开 Windows PowerShell 终端（执行完自动关闭），可能会在目标工作区留下终端记录。如果途中出现断线或超时，安装仍可能在目标主机上继续完成，请先重新扫描再决定是否重试。
 
 ### 2. 本机 JSON（离线清单）
 
-1. 在源设备点击 **导出本机清单**，全选复制文本框中的 JSON（导出会替换文本框当前内容）。
-2. 在目标设备打开 **插件同步 → 本机 JSON**，粘贴清单（最多 250,000 字符、500 条插件，且 `id` 不能重复）。
-3. 点击 **预览差异**，勾选缺失项并点击 **仅补缺 → 确认安装**。
+1. 在源设备点击 **导出本机清单**（**Export local list**），全选复制文本框中的 JSON（导出会替换文本框当前内容）。
+2. 在目标设备打开 **插件同步 → 本机 JSON**（**Plugin Sync → Local JSON**），粘贴清单（最多 250,000 字符、500 条插件，且 `id` 不能重复）。
+3. 点击 **预览差异**（**Compare**），勾选缺失项并点击 **仅补缺 → 确认安装**（**Review missing → Confirm installation**）。
 
 ## 筛选与跳过规则
 

@@ -1,6 +1,14 @@
 {
   "id": "paseo-plugin-sync",
   "name": "Paseo Plugin Sync",
-  "description": "通过 Connected Hosts 向 Windows 补齐官方市场插件，支持本机 JSON 导入。",
-  "requirements": { "paseo": ">=0.22.4" }
+  "description": "Install missing marketplace plugins on Windows via Connected Hosts or import JSON locally.",
+  "requirements": {
+    "paseo": ">=0.22.4"
+  },
+  "translations": {
+    "zh-CN": {
+      "name": "插件同步",
+      "description": "通过 Connected Hosts 向 Windows 补齐官方市场插件，支持本机 JSON 导入。"
+    }
+  }
 }

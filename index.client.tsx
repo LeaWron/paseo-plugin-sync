@@ -1,3 +1,4 @@
+import { messages } from "./client/messages";
 import type {
   PluginClientContext,
   PluginSidebarItemProps,
@@ -16,10 +17,14 @@ function SyncItem({ currentScreen, openScreen }: PluginSidebarItemProps) {
 }
 
 export default function contribute(client: PluginClientContext) {
-  client.addScreen({ id: "sync", title: "插件同步", Component: SyncScreen });
+  client.addScreen({
+    id: "sync",
+    title: messages.message("title"),
+    Component: SyncScreen,
+  });
   client.addSidebarHeaderItem({
     id: "sync",
-    title: "插件同步",
+    title: messages.message("title"),
     Component: SyncItem,
   });
   return () => {};
