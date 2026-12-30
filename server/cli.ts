@@ -2,7 +2,8 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { homedir } from "node:os";
 import { existsSync } from "node:fs";
-import { join, win32, isAbsolute, delimiter } from "node:path";
+import { posixPaths } from "./posix";
+import { join, win32, isAbsolute } from "node:path";
 import { item } from "../shared/sync";
 const exec = promisify(execFile);
 export function desktopScripts(env: NodeJS.ProcessEnv) {
@@ -67,16 +68,23 @@ function binary() {
     const file = desktopScripts(process.env).find((x) => existsSync(x));
     if (file) return { file, prefix: [] };
   }
-  const paths = [
-    ...(process.env.PATH ?? process.env.Path ?? "").split(delimiter),
-    join(homedir(), ".local", "bin"),
-    ...(win ? [] : ["/Applications/Paseo.app/Contents/Resources/bin"]),
-  ];
-  for (const dir of paths) {
-    if (!isAbsolute(dir) || dir === process.cwd()) continue;
-    const file = join(dir, win ? "paseo.exe" : "paseo");
-    if (existsSync(file)) return { file, prefix: [] as string[] };
-    if (win) {
+  if (!win) {
+    const file = posixPaths(
+      process.platform === "darwin" ? "macos" : "linux",
+      homedir(),
+    ).find((p) => existsSync(p));
+    if (file) return { file, prefix: [] };
+  } else {
+    const { ProgramFiles, PROGRAMFILES, APPDATA } = process.env;
+    const roots = [ProgramFiles ?? PROGRAMFILES, APPDATA].filter(
+      (p): p is string => !!p && /^[a-z]:\\/i.test(p),
+    );
+    const dirs = roots
+      .flatMap((p) => [join(p, "nodejs"), join(p, "npm")])
+      .concat(join(homedir(), ".local", "bin"));
+    for (const dir of dirs) {
+      const file = join(dir, "paseo.exe");
+      if (existsSync(file)) return { file, prefix: [] };
       const script = join(
         dir,
         "node_modules",
@@ -85,10 +93,9 @@ function binary() {
         "bin",
         "paseo",
       );
-      const node = paths
-        .filter((d) => isAbsolute(d) && d !== process.cwd())
-        .map((d) => join(d, "node.exe"))
-        .find((d) => existsSync(d));
+      const node = dirs
+        .map((p) => join(p, "node.exe"))
+        .find((p) => existsSync(p));
       if (node && existsSync(script)) return { file: node, prefix: [script] };
     }
   }
@@ -97,10 +104,26 @@ function binary() {
 export function localCli(target: string) {
   const home = process.env.PASEO_HOME || join(homedir(), ".paseo");
   if (!isAbsolute(home)) throw Error();
-  const env = { ...process.env, PASEO_HOME: home };
+  const env: NodeJS.ProcessEnv = { ...process.env, PASEO_HOME: home };
+  if (process.platform !== "win32")
+    env.PATH =
+      (process.platform === "darwin" ? "/opt/homebrew/bin:" : "") +
+      "/usr/local/bin:/usr/bin:/bin";
   for (const key of Object.keys(env))
-    if (/^PASEO_(HOST|SERVER|ENDPOINT|DAEMON_URL)/i.test(key))
+    if (
+      /^(PASEO_(HOST|SERVER|ENDPOINT|DAEMON_URL|CLI)|NODE_|ELECTRON_|BASH_ENV|ENV$|LD_|DYLD_)/i.test(
+        key,
+      )
+    )
       delete (env as NodeJS.ProcessEnv)[key];
+  if (process.platform === "win32") {
+    const root = env.SystemRoot ?? env.SYSTEMROOT;
+    if (!root || !/^[a-z]:\\/i.test(root)) throw Error();
+    for (const key of Object.keys(env))
+      if (/^(path|comspec)$/i.test(key)) delete env[key];
+    env.PATH = win32.join(root, "System32") + ";" + root;
+    env.ComSpec = win32.join(root, "System32", "cmd.exe");
+  }
   const { file, prefix } = binary();
   async function run(...args: string[]) {
     const batch =
@@ -133,13 +156,11 @@ export function localCli(target: string) {
       return run("plugin", "ls");
     },
     async install(source: string, beforeWrite: () => Promise<void>) {
+      const slug = item.shape.source.unwrap().parse(source);
       await check();
       await beforeWrite();
-      await run(
-        "plugin",
-        "install",
-        "plugins.paseo.sh/" + item.shape.source.unwrap().parse(source),
-      );
+      await check();
+      await run("plugin", "install", "plugins.paseo.sh/" + slug);
     },
   };
 }

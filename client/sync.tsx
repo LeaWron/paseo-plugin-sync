@@ -1,18 +1,109 @@
+import { wrap } from "./plan";
 import { messages } from "./messages";
 import { rpcKeys } from "./resources";
 import {
+  getPaseoClient,
   useTranslation,
   useRpc,
   type PluginScreenProps,
 } from "@getpaseo/plugin/client";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { View, ScrollView, Pressable, Text, TextInput } from "react-native";
 import { sync, type Result } from "../shared/sync";
-export function SyncScreen({ theme, layout }: PluginScreenProps) {
+import { Fleet } from "./fleet";
+export function SyncScreen(props: PluginScreenProps) {
+  return <AccountScreen key={props.host.id} {...props} />;
+}
+function AccountScreen(props: PluginScreenProps) {
+  const { t } = useTranslation(messages);
+  const [account, setAccount] = useState<string>();
+  const id = props.host.id;
+  useLayoutEffect(() => {
+    let alive = true,
+      timer: ReturnType<typeof setTimeout>,
+      timeout: ReturnType<typeof setTimeout>;
+    async function check() {
+      let next = "";
+      try {
+        const status = await Promise.race([
+          getPaseoClient(id).access.status(),
+          new Promise<never>((_, reject) => {
+            timeout = setTimeout(() => reject(Error()), 8000);
+          }),
+        ]);
+        next = status.currentAccount.id;
+      } catch {
+      } finally {
+        clearTimeout(timeout);
+      }
+      if (alive) {
+        setAccount(next);
+        timer = setTimeout(check, 3000);
+      }
+    }
+    void check();
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+      clearTimeout(timeout);
+    };
+  }, [id]);
+  return account ? (
+    <Screen key={account} {...props} account={account} />
+  ) : (
+    <Text style={{ color: props.theme.colors.foreground, padding: 16 }}>
+      {t(account === undefined ? "connecting" : "connection")}
+    </Text>
+  );
+}
+type Channel = "remote" | "foreground" | "local";
+function Screen({
+  theme,
+  layout,
+  host,
+  account,
+}: PluginScreenProps & { account: string }) {
+  const [channel, mode] = useState<Channel>("remote");
+  const remote = channel !== "local";
+  const current = useRef(channel);
+  const locked = useRef(false);
+  const [blocked, block] = useState(false);
+  const alive = useRef(true);
+  useLayoutEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  async function verify() {
+    const status = await getPaseoClient(host.id).access.status();
+    if (
+      !alive.current ||
+      current.current !== channel ||
+      status.currentAccount.id !== account
+    )
+      throw Error();
+  }
+  function switchTo(next: Channel) {
+    if (
+      current.current !== channel ||
+      next === channel ||
+      locked.current ||
+      blocked
+    )
+      return;
+    current.current = next;
+    set({ target: "" });
+    change([]);
+    report([]);
+    mode(next);
+    scroll.current?.scrollTo({ y: 0, animated: false });
+  }
+  const scroll = useRef<ScrollView>(null);
   const { t } = useTranslation(messages);
   function display(value: string) {
     const key = rpcKeys.get(value);
-    return key ? t(key) : value;
+    return key ? t(key) : t("failed");
   }
   const c = theme.colors,
     call = useRpc(sync);
@@ -22,37 +113,6 @@ export function SyncScreen({ theme, layout }: PluginScreenProps) {
     [confirm, ask] = useState(false),
     [busy, wait] = useState<"" | "loading" | "connecting" | { id: string }>(""),
     [log, report] = useState<{ id: string; status: string }[]>([]);
-  const [remote, mode] = useState(true),
-    [hosts, setHosts] = useState<Result["choices"]>(),
-    [spaces, setSpaces] = useState<Result["choices"]>(),
-    [serverId, host] = useState(""),
-    [workspaceId, space] = useState("");
-  const destination = remote ? { serverId, workspaceId } : undefined;
-  function reset() {
-    set({ target: "" });
-    change([]);
-    report([]);
-  }
-  async function discover(id?: string) {
-    reset();
-    host(id ?? "");
-    space("");
-    setSpaces(undefined);
-    if (!id) setHosts(undefined);
-    wait("connecting");
-    try {
-      const r = await call(
-        id ? { op: "spaces", serverId: id } : { op: "hosts" },
-      );
-      set(r);
-      if (id) setSpaces(r.choices);
-      else setHosts(r.choices);
-    } catch {
-      set({ target: "未知", error: "连接失败，请刷新主机" });
-    } finally {
-      wait("");
-    }
-  }
   const rows = data.rows ?? [],
     missing = rows.filter((x) => x.reason === "缺失").map((x) => x.id);
   const ink = { color: c.foreground },
@@ -62,17 +122,25 @@ export function SyncScreen({ theme, layout }: PluginScreenProps) {
       alignItems: "center",
       gap: 10,
     } as const;
-  function button(label: string, fn: () => void, primary = false) {
+  function button(
+    label: string,
+    fn: () => void,
+    primary = false,
+    disabled = false,
+  ) {
     return (
       <Pressable
         accessibilityRole="button"
-        disabled={!!busy}
+        disabled={!!busy || disabled}
         onPress={fn}
         style={{
           paddingHorizontal: 15,
+          minHeight: 44,
+          maxWidth: "100%",
+          justifyContent: "center",
           paddingVertical: 8,
           borderRadius: 9,
-          opacity: busy ? 0.55 : 1,
+          opacity: busy || disabled ? 0.55 : 1,
           backgroundColor: primary ? c.accent : c.surface1,
         }}
       >
@@ -91,14 +159,16 @@ export function SyncScreen({ theme, layout }: PluginScreenProps) {
     ask(false);
     select(ids);
   }
-  async function run(op: "export" | "preview" | "install", retry?: string) {
-    if (busy) return;
+  async function run(op: "export" | "preview" | "install") {
+    if (busy || locked.current || current.current !== "local" || !alive.current)
+      return;
+    locked.current = true;
     wait("loading");
     ask(false);
     report([]);
     const messages: typeof log = [];
     try {
-      if (!remote && op === "preview" && text.length > 250000) {
+      if (op === "preview" && text.length > 250000) {
         set({ target: data.target, error: "清单超过 250000 字符" });
         return;
       }
@@ -106,10 +176,10 @@ export function SyncScreen({ theme, layout }: PluginScreenProps) {
         for (const id of selected) {
           wait({ id });
           try {
+            await verify();
             const r = await call({
               op: "install",
               id,
-              destination,
               token: data.token,
               confirm: true,
             });
@@ -128,39 +198,29 @@ export function SyncScreen({ theme, layout }: PluginScreenProps) {
           report([...messages]);
         }
       }
-      const r = await call(
-        remote
-          ? { op: "scan", destination: { serverId, workspaceId } }
-          : op === "export"
-            ? { op }
-            : { op: "preview", text },
-      );
+      await verify();
+      const r = await call(op === "export" ? { op } : { op: "preview", text });
       set(r);
       if (r.text) edit(r.text);
-      change(
-        r.rows
-          ?.filter(
-            (x) =>
-              x.reason === "缺失" &&
-              (retry ? retry === x.id : op === "preview"),
-          )
-          .map((x) => x.id) ?? [],
-      );
+      change([]);
     } catch {
       set({ target: "未知", error: "读取失败，请检查连接或清单长度后重试" });
     } finally {
+      locked.current = false;
       wait("");
     }
   }
   const target =
-    data.target === "未知" ? t("unknown") : data.target || t("pending");
+    data.target === "未知" ? t("unknown") : wrap(data.target || t("pending"));
   return (
     <ScrollView
+      ref={scroll}
+      keyboardShouldPersistTaps="handled"
       style={{ flex: 1, backgroundColor: c.surface0 }}
       contentContainerStyle={{
         padding: layout.compact ? 14 : 20,
         gap: 10,
-        maxWidth: 900,
+        maxWidth: remote ? 1180 : 900,
         width: "100%",
         alignSelf: "center",
       }}
@@ -168,64 +228,38 @@ export function SyncScreen({ theme, layout }: PluginScreenProps) {
       <Text style={{ ...ink, fontSize: 26, fontWeight: "700" }}>
         {t("title")}
       </Text>
+      <Text style={ink}>{t("channel")}</Text>
       <View style={line}>
-        {button(
-          t("remote"),
-          () => {
-            reset();
-            mode(true);
-          },
-          remote,
-        )}
-        {button(
-          t("local"),
-          () => {
-            reset();
-            mode(false);
-          },
-          !remote,
-        )}
+        {(["remote", "foreground", "local"] as const).map((next) => (
+          <View key={next} style={{ maxWidth: "100%" }}>
+            {button(
+              (next === channel ? "✓ " : "") + t(next),
+              () => switchTo(next),
+              channel === next,
+              blocked,
+            )}
+          </View>
+        ))}
       </View>
       {remote ? (
-        <>
-          <Text selectable style={ink}>
-            {t("remoteHelp")}
-          </Text>
-          {button(t("refresh"), () => discover())}
-          {hosts?.length === 0 && <Text style={ink}>{t("empty")}</Text>}
-          {hosts?.map((h) => (
-            <View key={h.key}>
-              {button(
-                h.label + " · " + h.key,
-                () => discover(h.key),
-                serverId === h.key,
-              )}
-            </View>
-          ))}
-          {spaces && (
-            <Text style={ink}>{spaces.length ? t("choose") : t("none")}</Text>
-          )}
-          {spaces?.map((w) => (
-            <View key={w.key}>
-              {button(
-                w.label + " · " + w.key,
-                () => {
-                  reset();
-                  space(w.key);
-                },
-                workspaceId === w.key,
-              )}
-            </View>
-          ))}
-          {!!workspaceId && button(t("scan"), () => run("preview"), true)}
-          <Text selectable style={ink}>
-            {target}
-          </Text>
-        </>
+        <Fleet
+          key={channel}
+          foreground={channel === "foreground"}
+          locked={locked}
+          block={block}
+          verify={verify}
+          valid={() => alive.current && current.current === channel}
+          top={() => scroll.current?.scrollTo({ y: 0, animated: false })}
+          theme={theme}
+          layout={layout}
+          host={host}
+        />
       ) : (
         <>
           <Text selectable style={ink}>
-            {data.rows && !confirm ? t("localTarget") : `${t("target")} ${target}`}
+            {data.rows && !confirm
+              ? t("localTarget")
+              : `${t("target")} ${target}`}
           </Text>
           {!data.rows && (
             <Text style={{ ...ink, opacity: 0.75 }}>{t("help")}</Text>
@@ -248,7 +282,8 @@ export function SyncScreen({ theme, layout }: PluginScreenProps) {
             }}
             style={{
               ...ink,
-              height: data.rows ? 48 : 112,
+              minHeight: data.rows ? 72 : 112,
+              maxHeight: 260,
               textAlignVertical: "top",
               backgroundColor: c.surface1,
               padding: 14,
@@ -265,103 +300,113 @@ export function SyncScreen({ theme, layout }: PluginScreenProps) {
                 true,
               )}
           </View>
-        </>
-      )}
-      {!!busy && (
-        <Text style={ink}>
-          {typeof busy === "string"
-            ? t(busy)
-            : t("installing") + " · " + busy.id}
-        </Text>
-      )}
-      {log.map(({ id, status }) => (
-        <Text selectable key={id} style={ink}>
-          {id} · {display(status)}
-        </Text>
-      ))}
-      {!!data.error && (
-        <Text selectable style={ink}>
-          {display(data.error)}
-        </Text>
-      )}
-      {data.rows && (
-        <>
-          <Text style={{ ...ink, fontSize: 17, fontWeight: "600" }}>
-            {t("summary", {
-              total: rows.length,
-              missing: missing.length,
-              skipped: rows.length - missing.length,
-            })}
-          </Text>
-          {!!missing.length && (
-            <View style={line}>
-              {button(t("all"), () => change(missing))}
-              {button(t("clear"), () => change([]))}
-              {!!selected.length &&
-                !confirm &&
-                button(
-                  t("review") + " · " + selected.length,
-                  () => ask(true),
-                  true,
-                )}
-            </View>
+          {!!busy && (
+            <Text style={ink}>
+              {typeof busy === "string"
+                ? t(busy)
+                : t("installing") + " · " + wrap(busy.id)}
+            </Text>
           )}
-          {confirm && (
+          {log.map(({ id, status }) => (
+            <Text selectable key={id} style={ink}>
+              {wrap(id)} · {display(status)}
+            </Text>
+          ))}
+          {!!data.error && (
+            <Text selectable style={ink}>
+              {display(data.error)}
+            </Text>
+          )}
+          {data.rows && (
             <>
-              <Text selectable style={ink}>
-                {target}
-                {"\n"}
-                {t("warning")}
-                {rows
-                  .filter((x) => selected.includes(x.id))
-                  .map((x) => x.source)
-                  .map((source) => "\n• " + source)
-                  .join("")}
+              <Text style={{ ...ink, fontSize: 17, fontWeight: "600" }}>
+                {t("summary", {
+                  total: rows.length,
+                  missing: missing.length,
+                  skipped: rows.length - missing.length,
+                })}
               </Text>
-              <View style={line}>
-                {button(t("cancel"), () => ask(false))}
-                {button(t("install"), () => run("install"), true)}
-              </View>
+              {!!missing.length && (
+                <View style={line}>
+                  {button(t("all"), () => change(missing))}
+                  {button(t("clear"), () => change([]))}
+                  {!!selected.length &&
+                    !confirm &&
+                    button(
+                      t("review") + " · " + selected.length,
+                      () => ask(true),
+                      true,
+                    )}
+                </View>
+              )}
+              {confirm && (
+                <>
+                  <Text selectable style={ink}>
+                    {target}
+                    {"\n"}
+                    {t("warning")}
+                    {rows
+                      .filter((x) => selected.includes(x.id))
+                      .map((x) => x.source)
+                      .map((source) => "\n• " + wrap(source ?? "—"))
+                      .join("")}
+                  </Text>
+                  <View style={line}>
+                    {button(t("cancel"), () => ask(false))}
+                    {button(t("install"), () => run("install"), true)}
+                  </View>
+                </>
+              )}
+              {rows.map((x) => (
+                <View
+                  key={x.id}
+                  style={{
+                    ...line,
+                    paddingVertical: 8,
+                    borderTopWidth: 1,
+                    borderColor: c.surface1,
+                  }}
+                >
+                  <View
+                    style={{
+                      flex: 1,
+                      maxWidth: "100%",
+                      minWidth: 0,
+                      flexBasis: 145,
+                      gap: 5,
+                    }}
+                  >
+                    <Text selectable style={{ ...ink, fontWeight: "600" }}>
+                      {wrap(x.id)}　{wrap(x.version ?? "")}
+                    </Text>
+                    <Text selectable style={{ ...ink, opacity: 0.7 }}>
+                      {wrap(x.source ?? "—")}
+                    </Text>
+                  </View>
+                  {x.reason === "缺失" ? (
+                    <>
+                      {button(
+                        selected.includes(x.id) ? t("selected") : t("missing"),
+                        () =>
+                          change(
+                            selected.includes(x.id)
+                              ? selected.filter((i) => i !== x.id)
+                              : [...selected, x.id],
+                          ),
+                        selected.includes(x.id),
+                      )}
+                      {log.some((m) => m.id === x.id) &&
+                        button(t("retry"), () => run("preview"))}
+                    </>
+                  ) : (
+                    <Text style={{ ...ink, maxWidth: "100%" }}>
+                      {display(x.reason)}
+                    </Text>
+                  )}
+                </View>
+              ))}
             </>
           )}
-          {rows.map((x) => (
-            <View
-              key={x.id}
-              style={{
-                ...line,
-                paddingVertical: 8,
-                borderTopWidth: 1,
-                borderColor: c.surface1,
-              }}
-            >
-              <View style={{ flex: 1, minWidth: 145, gap: 5 }}>
-                <Text selectable style={{ ...ink, fontWeight: "600" }}>
-                  {x.id}　{x.version}
-                </Text>
-                <Text selectable style={{ ...ink, opacity: 0.7 }}>
-                  {x.source ?? "—"}
-                </Text>
-              </View>
-              {x.reason === "缺失" ? (
-                <>
-                  {button(
-                    selected.includes(x.id) ? t("selected") : t("missing"),
-                    () =>
-                      change(
-                        selected.includes(x.id)
-                          ? selected.filter((i) => i !== x.id)
-                          : [...selected, x.id],
-                      ),
-                    selected.includes(x.id),
-                  )}
-                  {log.some((m) => m.id === x.id) &&
-                    button(t("retry"), () => run("preview", x.id))}
-                </>
-              ) : (
-                <Text style={ink}>{display(x.reason)}</Text>
-              )}
-            </View>
-          ))}
         </>
       )}
     </ScrollView>

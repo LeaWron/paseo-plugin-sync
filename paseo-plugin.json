@@ -1,14 +1,16 @@
 {
   "id": "paseo-plugin-sync",
   "name": "Paseo Plugin Sync",
-  "description": "Install missing marketplace plugins on Windows via Connected Hosts or import JSON locally.",
+  "description": "Preview and install missing marketplace plugins across Windows, macOS and Linux hosts, or import JSON locally.",
   "requirements": {
-    "paseo": ">=0.22.4"
+    "paseo": ">=0.23.0"
   },
+  "media": ["docs/plugin-sync-en.png", "docs/plugin-sync-mobile.png"],
   "translations": {
     "zh-CN": {
       "name": "插件同步",
-      "description": "通过 Connected Hosts 向 Windows 补齐官方市场插件，支持本机 JSON 导入。"
+      "media": ["docs/plugin-sync-zh-CN.png"],
+      "description": "跨 Windows、macOS 和 Linux 主机预览差异、补齐市场插件，支持本机 JSON 导入。"
     }
   }
 }

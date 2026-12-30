@@ -1,7 +1,7 @@
 {
   "name": "paseo-plugin-sync",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.4.0",
   "license": "SEE LICENSE IN LICENSE",
   "repository": "github:LeaWron/paseo-plugin-sync",
   "files": [
@@ -13,16 +13,17 @@
     "index.server.ts",
     "index.server.tsx",
     "client/",
+    "docs/",
     "server/",
     "shared/"
   ],
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test test.ts"
+    "test": "tsx --test test.ts *.test.ts"
   },
   "devDependencies": {
-    "@getpaseo/client": "0.22.4",
-    "@getpaseo/plugin": "0.22.4",
+    "@getpaseo/client": "0.23.0",
+    "@getpaseo/plugin": "0.23.0",
     "@tanstack/react-query": "^5.90.11",
     "@types/node": "^20.9.0",
     "@types/react": "~19.2.0",

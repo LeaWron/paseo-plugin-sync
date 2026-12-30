@@ -69,17 +69,18 @@ function reason(x: Item, all: Item[], local: Item[]) {
   const found = local.find((y) => y.id === x.id);
   return found ? (found.enabled ? "已有" : "目标已禁用") : "缺失";
 }
-export function service() {
+export function service(gate = { busy: false }) {
   const plans = new Map<
     string,
     { target: string; expires: number; items: Map<string, Item> }
   >();
-  let busy = false;
+
   return async (
     target: string,
     cli: Cli,
     input: unknown,
     origin?: Cli,
+    owner = "",
   ): Promise<Result> => {
     const q = request.parse(input);
     if (q.op === "hosts" || q.op === "spaces" || (q.op === "scan" && !origin))
@@ -87,9 +88,14 @@ export function service() {
     const dest =
       q.op === "scan" || q.op === "install" ? q.destination : undefined;
     if (Boolean(dest) !== Boolean(origin)) throw Error();
-    const binding = JSON.stringify([target, dest?.serverId, dest?.workspaceId]);
-    if (busy) return { target, error: "正在执行其他操作，请稍后重试" };
-    busy = true;
+    const binding = JSON.stringify([
+      owner,
+      target,
+      dest?.serverId,
+      dest?.workspaceId,
+    ]);
+    if (gate.busy) return { target, error: "正在执行其他操作，请稍后重试" };
+    gate.busy = true;
     try {
       for (const [k, p] of plans) if (p.expires < Date.now()) plans.delete(k);
       if (q.op === "install") {
@@ -184,7 +190,7 @@ export function service() {
           : "无法验证本机 CLI 或清单，请检查路径、服务身份与运行状态",
       };
     } finally {
-      busy = false;
+      gate.busy = false;
     }
   };
 }
